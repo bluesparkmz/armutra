@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { API_URL } from "@/utils/api";
 
 const listeners = new Set();
+const chatListeners = new Set();
 const onlineUsers = new Set();
 let version = 0;
 let socket = null;
@@ -20,6 +21,11 @@ function subscribe(listener) {
 
 function getVersion() {
   return version;
+}
+
+export function subscribeChatRealtime(listener) {
+  chatListeners.add(listener);
+  return () => chatListeners.delete(listener);
 }
 
 export function useOnline(userId) {
@@ -83,6 +89,9 @@ function connect(token) {
     }
     if (data?.type === "presence" && data.user_id) {
       setOnline(data.user_id, !!data.online);
+    }
+    if (data?.type === "chat_message") {
+      chatListeners.forEach((listener) => listener(data));
     }
   };
   current.onclose = (event) => {

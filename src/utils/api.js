@@ -2,7 +2,7 @@ import { logError } from "@/utils/logger";
 import { displayMoney, formatSalaryRange, normalizeFeedItem } from "@/utils/formatMoney";
 
 export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL || "https://armutra.up.railway.app";
+  process.env.EXPO_PUBLIC_API_URL || "https://armutraapi.bluesparkmz.com";
 
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -327,8 +327,7 @@ export function mapJob(job) {
       job.image_url ||
         job.image ||
         (Array.isArray(job.imagens) ? job.imagens[0] : null) ||
-        job.empresa_foto ||
-        companyUser.avatar_url
+        null
     ),
     location,
     localizacao: location,
@@ -362,7 +361,7 @@ function mapServiceCard(service) {
 export function mapCompany(company) {
   const empresa = company.empresa || {};
   const user = company.user || {};
-  const userId = company.id || user.id || company.user_id;
+  const userId = company.user_id || user.id || company.id;
   return {
     id: userId,
     logo: mediaUrl(
@@ -566,6 +565,7 @@ async function syncPublicProfile(payload, token, userId) {
               company_name: empresa.nome_empresa || empresa.company_name || undefined,
               website: empresa.website,
               description: empresa.descricao || empresa.description || undefined,
+              industry: empresa.industry || empresa.area || undefined,
             },
           },
           token
@@ -748,9 +748,7 @@ export function mapApplication(item) {
       job.image_url ||
         job.image ||
         (Array.isArray(job.imagens) ? job.imagens[0] : null) ||
-        job.company_user?.avatar_url ||
         item.job_image ||
-        item.empresa_foto ||
         null
     ),
     empresa_nome:
@@ -825,6 +823,8 @@ export const armutraApi = {
     uploadImage(["/uploads/services", "/uploads/images"], formData, token),
   uploadAvatar: (formData, token = null) =>
     uploadImage(["/uploads/avatars", "/uploads/images"], formData, token),
+  uploadChatAttachment: (formData, token = null) =>
+    uploadRequest("/uploads/chat", formData, token),
   uploadDocument: async (formData, token = null) => {
     // Upload CV/document to backend; returns { document_url }
     try {
@@ -1049,12 +1049,26 @@ export const armutraApi = {
       if (Array.isArray(data)) {
         return data.map((c) => {
           const other = c.participant_one_id === myUserId ? c.participant_two : c.participant_one;
+          let lastMessage = c.last_message?.content || "";
+          try {
+            const parsed = JSON.parse(lastMessage);
+            if (parsed?.type === "attachment") {
+              const mime = String(parsed.mime || "").toLowerCase();
+              lastMessage = mime.startsWith("image/")
+                ? "Imagem"
+                : mime.startsWith("audio/")
+                  ? "Áudio"
+                  : mime.includes("pdf") || mime.includes("word") || mime.includes("document")
+                    ? "Documento"
+                    : "Arquivo";
+            }
+          } catch {}
           return {
             id: c.id,
             outro_user_id: other?.id,
             outro_nome: other?.name || "Utilizador",
             outro_foto: other?.avatar_url,
-            ultima_mensagem: c.last_message?.content || "",
+            ultima_mensagem: lastMessage,
             unread_count: c.unread_count || 0,
             updated_at: c.updated_at,
           };

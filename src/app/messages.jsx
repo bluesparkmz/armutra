@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -18,14 +21,15 @@ import {
   ArrowLeft,
   MessageSquare,
   MessageSquarePlus,
+  Plus,
   Search,
   Send,
-  UserCheck,
   X,
 } from "lucide-react-native";
 import ArmutraAvatar from "@/components/ArmutraAvatar";
 import { armutraApi, mediaUrl } from "@/utils/api";
 import useAuth from "@/utils/auth/useAuth";
+import { useChatContext } from "@/contexts/ChatContext";
 import { logError } from "@/utils/logger";
 import {
   ACCENT,
@@ -42,7 +46,59 @@ import {
   radius,
 } from "@/theme";
 
+
 const first = (value) => (Array.isArray(value) ? value[0] : value);
+
+function parseAttachment(value) {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed?.type === "attachment" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function getAttachmentLabel(attachment) {
+  if (!attachment) return null;
+  const mime = String(attachment.mime || "").toLowerCase();
+  if (mime.startsWith("image/")) return "Imagem";
+  if (mime.startsWith("audio/")) return "Áudio";
+  if (mime.includes("pdf") || mime.includes("word") || mime.includes("document")) return "Documento";
+  return "Arquivo";
+}
+
+/** Deduplicate messages by id, keeping last occurrence */
+function dedupeById(msgs) {
+  const byId = new Map();
+
+  for (const message of msgs) {
+    const existing = byId.get(message.id);
+    if (!existing || (existing._pending && !message._pending)) {
+      byId.set(message.id, message);
+    }
+
+    if (!message._pending) {
+      for (const [id, candidate] of byId) {
+        if (candidate._pending && candidate.sender_id === message.sender_id) {
+          let pendingContent = candidate.conteudo;
+          let realContent = message.conteudo;
+          try {
+            const pendingParsed = JSON.parse(pendingContent);
+            const realParsed = JSON.parse(realContent);
+            if (pendingParsed?.type === "attachment" && realParsed?.type === "attachment") {
+              pendingContent = `attachment:${pendingParsed.name || ""}`;
+              realContent = `attachment:${realParsed.name || ""}`;
+            }
+          } catch {}
+
+          if (pendingContent === realContent) byId.delete(id);
+        }
+      }
+    }
+  }
+
+  return Array.from(byId.values());
+}
 
 export default function MessagesScreen() {
   const insets = useSafeAreaInsets();
@@ -61,73 +117,208 @@ export default function MessagesScreen() {
     presetUserId ? { outro_user_id: presetUserId, outro_nome: presetName, id: null } : null
   );
   const [draft, setDraft] = useState("");
+  const [attachment, setAttachment] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [userSearchText, setUserSearchText] = useState("");
-  const scrollViewRef = React.useRef(null);
+  const flatListRef = useRef(null);
+  const {
+    activeConversationId,
+    setActiveConversationId,
+    messages,
+    setMessages,
+    sendViaWs,
+  } = useChatContext();
 
-  // Lista de conversas
+  // ─── Conversations list ───────────────────────────────────────────────────
   const conversations = useQuery({
     queryKey: ["messages", "list", token, myId],
     enabled: !!token,
     queryFn: () => armutraApi.getConversations(token, myId),
+    refetchInterval: 15000, // gentle background refresh for unread counts
   });
 
   const threadId = active?.id;
 
-  // Mensagens da conversa aberta
+  // ─── Initial HTTP load of messages ───────────────────────────────────────
   const thread = useQuery({
     queryKey: ["messages", "thread", threadId],
     enabled: !!token && !!threadId,
     queryFn: () => armutraApi.getMessages(threadId, token),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   });
 
-  // Busca de usuários para novo chat
+  const initialMessages = thread.data?.messages || [];
+
+  // ─── WebSocket hook ───────────────────────────────────────────────────────
+  const handleConversationUpdate = useCallback((incoming) => {
+    let preview = incoming?.conteudo || "";
+    const attachment = parseAttachment(preview);
+    if (attachment) preview = getAttachmentLabel(attachment);
+
+    setActive((current) =>
+      current ? { ...current, ultima_mensagem: preview, updated_at: incoming?.created_at } : current
+    );
+
+    queryClient.setQueryData(["messages", "list", token, myId], (previous) => {
+      if (!Array.isArray(previous) || !threadId) return previous;
+      return previous.map((conversation) =>
+        String(conversation.id) === String(threadId)
+          ? { ...conversation, ultima_mensagem: preview, updated_at: incoming?.created_at }
+          : conversation
+      );
+    });
+
+    queryClient.invalidateQueries({ queryKey: ["messages", "list"] });
+  }, [queryClient, token, myId, threadId]);
+
+  useEffect(() => {
+    if (threadId !== activeConversationId) {
+      setActiveConversationId(threadId || null);
+    }
+  }, [threadId, activeConversationId, setActiveConversationId]);
+
+  // ─── Users search for new chat ────────────────────────────────────────────
   const usersQuery = useQuery({
     queryKey: ["users", "search", userSearchText],
     enabled: !!token && newChatOpen,
     queryFn: () => armutraApi.searchUsers({ search: userSearchText.trim(), limit: 25 }),
   });
 
-  const items = thread.data?.messages || [];
-
+  // ─── Resolve conversation from preset params ──────────────────────────────
   useEffect(() => {
     if (!presetConversationId || active?.id) return;
     const found = (conversations.data || []).find((item) => item.id === presetConversationId);
     if (found) setActive(found);
   }, [presetConversationId, conversations.data, active?.id]);
 
-  // Se veio presetUserId mas já existe conversa com ele, vincular o ID da conversa
   useEffect(() => {
     if (!presetUserId || active?.id) return;
     const existing = (conversations.data || []).find(
       (c) => String(c.outro_user_id) === String(presetUserId)
     );
-    if (existing) {
-      setActive(existing);
-    }
+    if (existing) setActive(existing);
   }, [presetUserId, conversations.data, active?.id]);
 
+  // ─── Auto-scroll ──────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (messages.length > 0) {
+      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+    }
+  }, [messages.length]);
+
+  const pickAttachment = useCallback(async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) return;
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.All,
+        allowsEditing: false,
+        quality: 0.85,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      setAttachment({
+        ...asset,
+        name: asset.fileName || `anexo-${Date.now()}.${asset.type === "video" ? "mp4" : "jpg"}`,
+        mimeType: asset.mimeType || (asset.type === "video" ? "video/mp4" : "image/jpeg"),
+      });
+    } catch (error) {
+      logError("chat-pick-attachment", error);
+    }
+  }, []);
+
+  // ─── Send ─────────────────────────────────────────────────────────────────
   const send = useMutation({
-    mutationFn: () =>
-      armutraApi.sendMessage(
+    mutationFn: async () => {
+      let content = draft.trim();
+
+      if (attachment) {
+        const formData = new FormData();
+        formData.append("file", {
+          uri: attachment.uri,
+          name: attachment.name,
+          type: attachment.mimeType || "application/octet-stream",
+        });
+        const uploaded = await armutraApi.uploadChatAttachment(formData, token);
+        content = JSON.stringify({
+          type: "attachment",
+          name: attachment.name,
+          url: uploaded?.attachment_url || uploaded?.url || null,
+          preview_url: uploaded?.preview_url || null,
+          mime: attachment.mimeType || "application/octet-stream",
+          caption: content,
+        });
+      }
+      // 1. Try WebSocket first (instant, no duplication)
+      if (threadId && sendViaWs(content)) {
+        // WS broadcast will come back and append via onmessage → no extra fetch needed
+        return { via: "ws" };
+      }
+      // 2. Fallback: HTTP (first message, no conversation yet)
+      const result = await armutraApi.sendMessage(
         {
           destinatario_user_id: active?.outro_user_id,
           conversation_id: active?.id,
-          conteudo: draft.trim(),
+          conteudo: content,
         },
         token
-      ),
-    onSuccess: (result) => {
+      );
+      return result;
+    },
+    onMutate: () => {
+      // Optimistic bubble (temp id)
+      const tempMsg = {
+        id: `temp-${Date.now()}`,
+        sender_id: myId,
+        conteudo: attachment
+          ? JSON.stringify({ type: "attachment", name: attachment.name, caption: draft.trim(), mime: attachment.mimeType })
+          : draft.trim(),
+        created_at: new Date().toISOString(),
+        _pending: true,
+      };
+      setMessages((prev) => dedupeById([...prev, tempMsg]));
       setDraft("");
+      setAttachment(null);
+    },
+    onSuccess: (result) => {
       const convId = result?.conversation_id || active?.id;
-      if (convId) {
+      if (convId && convId !== active?.id) {
         setActive((current) => ({ ...current, id: convId }));
       }
-      queryClient.invalidateQueries({ queryKey: ["messages", "thread", convId] });
+      if (result?.via === "ws") {
+        setMessages((prev) => prev.filter((message) => !message._pending));
+        return;
+      }
+      // HTTP fallback: replace temp bubble with real message from server
+      const serverMsg = result?.message;
+      if (serverMsg) {
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => !m._pending);
+          const real = {
+            id: serverMsg.id,
+            sender_id: serverMsg.sender_id,
+            conteudo: serverMsg.content || serverMsg.conteudo,
+            created_at: serverMsg.created_at,
+          };
+          return dedupeById([...withoutTemp, real]);
+        });
+        handleConversationUpdate(real);
+      } else {
+        // Remove pending bubbles and reload
+        setMessages((prev) => prev.filter((m) => !m._pending));
+        if (convId) {
+          queryClient.invalidateQueries({ queryKey: ["messages", "thread", convId] });
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ["messages", "list"] });
     },
-    onError: (error) => logError("send-message", error),
+    onError: (error) => {
+      logError("send-message", error);
+      // Remove failed pending bubble
+      setMessages((prev) => prev.filter((m) => !m._pending));
+    },
   });
 
   const list = useMemo(() => {
@@ -161,10 +352,78 @@ export default function MessagesScreen() {
 
   const headerName = active?.outro_nome || "Mensagens";
 
+  const renderMessage = useCallback(
+    ({ item }) => {
+      const mine = item.sender_id === myId;
+      const attachmentPayload = parseAttachment(item.conteudo);
+
+      return (
+        <View
+          style={{
+            alignSelf: mine ? "flex-end" : "flex-start",
+            maxWidth: "80%",
+            backgroundColor: mine ? ACCENT : CARD,
+            borderRadius: 16,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderWidth: mine ? 0 : 1,
+            borderColor: BORDER,
+            opacity: item._pending ? 0.6 : 1,
+            marginVertical: 4,
+          }}
+        >
+          {attachmentPayload ? (
+            <>
+              {(attachmentPayload.preview_url || (attachmentPayload.mime || "").startsWith("image/") && attachmentPayload.url) && (
+                <TouchableOpacity
+                  onPress={() => attachmentPayload.url && Linking.openURL(attachmentPayload.url)}
+                  activeOpacity={0.85}
+                  style={{ marginBottom: 6, borderRadius: 12, overflow: "hidden" }}
+                >
+                  <Image
+                    source={{ uri: attachmentPayload.preview_url || attachmentPayload.url }}
+                    style={{ width: 220, height: 140, backgroundColor: BG_SOFT }}
+                    contentFit="cover"
+                  />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                disabled={!attachmentPayload.url}
+                onPress={() => attachmentPayload.url && Linking.openURL(attachmentPayload.url)}
+                activeOpacity={0.7}
+              >
+                <Text style={{ color: mine ? "#fff" : TEXT_MAIN, fontSize: 14, lineHeight: 20, fontWeight: "800" }}>
+                  {getAttachmentLabel(attachmentPayload)}: {attachmentPayload.name || "Arquivo"}
+                </Text>
+              </TouchableOpacity>
+              {!!attachmentPayload.caption && (
+                <Text style={{ color: mine ? "#fff" : TEXT_MAIN, fontSize: 14, lineHeight: 20, marginTop: 4 }}>
+                  {attachmentPayload.caption}
+                </Text>
+              )}
+            </>
+          ) : (
+            <Text
+              style={{
+                color: mine ? "#fff" : TEXT_MAIN,
+                fontSize: 14,
+                lineHeight: 20,
+              }}
+            >
+              {item.conteudo}
+            </Text>
+          )}
+        </View>
+      );
+    },
+    [myId]
+  );
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: BG_SOFT, paddingTop: insets.top }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
     >
       {/* Barra superior */}
       <View
@@ -240,16 +499,13 @@ export default function MessagesScreen() {
       ) : !active ? (
         /* Lista de conversas */
         <View style={{ flex: 1 }}>
-          {/* Barra de pesquisa de conversas */}
-          <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 }}>
+          <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, backgroundColor: CARD }}>
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                backgroundColor: BG,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: BORDER,
+                backgroundColor: "#F2F4F7",
+                borderRadius: 24,
                 paddingHorizontal: 12,
                 height: 44,
                 gap: 8,
@@ -272,13 +528,13 @@ export default function MessagesScreen() {
           </View>
 
           <ScrollView
-            contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: insets.bottom + 90 }}
+            contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
             showsVerticalScrollIndicator={false}
           >
             {conversations.isLoading ? (
               <ActivityIndicator color={ACCENT} style={{ marginTop: 32 }} />
             ) : list.length === 0 ? (
-              <View style={{ alignItems: "center", paddingVertical: 48, gap: 12 }}>
+              <View style={{ alignItems: "center", paddingVertical: 48, gap: 12, paddingHorizontal: 24 }}>
                 <View
                   style={{
                     width: 64,
@@ -319,53 +575,51 @@ export default function MessagesScreen() {
                 <TouchableOpacity
                   key={item.id}
                   onPress={() => setActive(item)}
-                  activeOpacity={0.8}
+                  activeOpacity={0.6}
                   style={{
                     flexDirection: "row",
-                    gap: 12,
                     alignItems: "center",
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
                     backgroundColor: CARD,
-                    borderWidth: 1,
-                    borderColor: BORDER,
-                    borderRadius: 16,
-                    padding: 14,
                   }}
                 >
                   <ArmutraAvatar
                     uri={mediaUrl(item.outro_foto)}
                     name={item.outro_nome}
-                    size={46}
-                    borderRadius={23}
+                    size={50}
+                    borderRadius={25}
                   />
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                  <View style={{ flex: 1, marginLeft: 14 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                       <Text
-                        style={{ fontWeight: "800", color: TEXT_MAIN, fontSize: 15 }}
+                        style={{ fontWeight: "700", color: TEXT_MAIN, fontSize: 16, flex: 1 }}
                         numberOfLines={1}
                       >
                         {item.outro_nome}
                       </Text>
                     </View>
-                    <Text
-                      numberOfLines={1}
-                      style={{ color: TEXT_SUB, marginTop: 3, fontSize: 13 }}
-                    >
-                      {item.ultima_mensagem || "Conversa iniciada"}
+                    <Text numberOfLines={1} style={{ color: TEXT_SUB, marginTop: 2, fontSize: 14 }}>
+                      {(() => {
+                        const attachment = parseAttachment(item.ultima_mensagem);
+                        return attachment ? getAttachmentLabel(attachment) : (item.ultima_mensagem || "Conversa iniciada");
+                      })()}
                     </Text>
                   </View>
                   {Number(item.unread_count) > 0 && (
                     <View
                       style={{
                         backgroundColor: ACCENT,
-                        minWidth: 20,
-                        height: 20,
-                        borderRadius: 10,
+                        minWidth: 22,
+                        height: 22,
+                        borderRadius: 11,
                         alignItems: "center",
                         justifyContent: "center",
                         paddingHorizontal: 6,
+                        marginLeft: 10,
                       }}
                     >
-                      <Text style={{ color: "#fff", fontSize: 11, fontWeight: "800" }}>
+                      <Text style={{ color: "#fff", fontSize: 12, fontWeight: "800" }}>
                         {item.unread_count}
                       </Text>
                     </View>
@@ -375,7 +629,7 @@ export default function MessagesScreen() {
             )}
           </ScrollView>
 
-          {/* FAB - Botão Flutuante de Novo Chat */}
+          {/* FAB */}
           <TouchableOpacity
             onPress={() => setNewChatOpen(true)}
             activeOpacity={0.85}
@@ -402,56 +656,54 @@ export default function MessagesScreen() {
       ) : (
         /* Janela da Conversa Ativa */
         <>
-          <ScrollView
-            ref={scrollViewRef}
-            style={{ flex: 1 }}
-            contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 16 }}
-            showsVerticalScrollIndicator={false}
-            onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
-          >
-            {thread.isLoading && threadId ? (
-              <ActivityIndicator color={ACCENT} style={{ marginVertical: 12 }} />
-            ) : null}
+          {thread.isLoading && threadId ? (
+            <ActivityIndicator color={ACCENT} style={{ marginTop: 24 }} />
+          ) : null}
 
-            {items.length === 0 && (
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={renderMessage}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: 16, paddingBottom: 16 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+            onLayout={() => flatListRef.current?.scrollToEnd({ animated: false })}
+            ListEmptyComponent={
               <View style={{ alignItems: "center", paddingVertical: 32, gap: 8 }}>
                 <Text style={{ color: TEXT_MUTED, fontSize: 13, textAlign: "center" }}>
                   Envie uma mensagem para iniciar o contacto com {active.outro_nome}.
                 </Text>
               </View>
-            )}
+            }
+          />
 
-            {items.map((item) => {
-              const mine = item.sender_id === myId;
-              return (
-                <View
-                  key={item.id}
-                  style={{
-                    alignSelf: mine ? "flex-end" : "flex-start",
-                    maxWidth: "80%",
-                    backgroundColor: mine ? ACCENT : CARD,
-                    borderRadius: 16,
-                    paddingHorizontal: 14,
-                    paddingVertical: 10,
-                    borderWidth: mine ? 0 : 1,
-                    borderColor: BORDER,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: mine ? "#fff" : TEXT_MAIN,
-                      fontSize: 14,
-                      lineHeight: 20,
-                    }}
-                  >
-                    {item.conteudo}
-                  </Text>
-                </View>
-              );
-            })}
-          </ScrollView>
-
-          {/* Barra inferior de digitação */}
+          {/* Barra inferior */}
+          {attachment && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                marginHorizontal: 16,
+                marginBottom: 8,
+                borderRadius: 8,
+                backgroundColor: BG_SOFT,
+                paddingHorizontal: 12,
+                height: 40,
+              }}
+            >
+              <Text numberOfLines={1} style={{ flex: 1, color: TEXT_MAIN, fontSize: 13, fontWeight: "700" }}>
+                {attachment.name}
+              </Text>
+              <TouchableOpacity onPress={() => setAttachment(null)} hitSlop={8}>
+                <X size={16} color={TEXT_MUTED} />
+              </TouchableOpacity>
+            </View>
+          )}
           <View
             style={{
               flexDirection: "row",
@@ -465,6 +717,21 @@ export default function MessagesScreen() {
               backgroundColor: CARD,
             }}
           >
+            <TouchableOpacity
+              onPress={pickAttachment}
+              disabled={send.isPending}
+              activeOpacity={0.85}
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: BG_SOFT,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Plus size={20} color={TEXT_MAIN} strokeWidth={2.5} />
+            </TouchableOpacity>
             <TextInput
               value={draft}
               onChangeText={setDraft}
@@ -475,26 +742,25 @@ export default function MessagesScreen() {
                 flex: 1,
                 minHeight: 44,
                 maxHeight: 110,
-                borderWidth: 1,
-                borderColor: BORDER,
-                borderRadius: 20,
+                borderWidth: 0,
+                borderRadius: 24,
                 paddingHorizontal: 16,
                 paddingTop: 11,
                 paddingBottom: 11,
                 color: TEXT_MAIN,
-                backgroundColor: BG_SOFT,
+                backgroundColor: "#F2F4F7",
                 fontSize: 14,
               }}
             />
             <TouchableOpacity
-              onPress={() => draft.trim() && send.mutate()}
-              disabled={send.isPending || !draft.trim()}
+              onPress={() => (draft.trim() || attachment) && send.mutate()}
+              disabled={send.isPending || (!draft.trim() && !attachment)}
               activeOpacity={0.85}
               style={{
                 width: 44,
                 height: 44,
                 borderRadius: 22,
-                backgroundColor: draft.trim() ? ACCENT : BORDER,
+                backgroundColor: draft.trim() || attachment ? ACCENT : BORDER,
                 alignItems: "center",
                 justifyContent: "center",
               }}
@@ -512,8 +778,11 @@ export default function MessagesScreen() {
         presentationStyle="pageSheet"
         onRequestClose={() => setNewChatOpen(false)}
       >
-        <View style={{ flex: 1, backgroundColor: BG_SOFT, paddingTop: insets.top }}>
-          {/* Header do modal */}
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: BG_SOFT }}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={0}
+        >
           <View
             style={{
               flexDirection: "row",
@@ -544,7 +813,6 @@ export default function MessagesScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Campo de busca no modal */}
           <View style={{ padding: 16 }}>
             <View
               style={{
@@ -565,7 +833,6 @@ export default function MessagesScreen() {
                 onChangeText={setUserSearchText}
                 placeholder="Pesquisar utilizador ou empresa..."
                 placeholderTextColor={PLACEHOLDER}
-                autoFocus
                 style={{ flex: 1, color: TEXT_MAIN, fontSize: 14 }}
               />
               {!!userSearchText && (
@@ -576,7 +843,6 @@ export default function MessagesScreen() {
             </View>
           </View>
 
-          {/* Lista de contatos encontrados */}
           <ScrollView
             style={{ flex: 1 }}
             contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingBottom: 32 }}
@@ -629,7 +895,7 @@ export default function MessagesScreen() {
                 ))
             )}
           </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </KeyboardAvoidingView>
   );

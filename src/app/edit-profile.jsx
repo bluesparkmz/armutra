@@ -63,20 +63,21 @@ export default function EditProfileScreen() {
   const { auth, setAuth } = useAuth();
   const user = auth?.user;
   const token = auth?.accessToken;
+  const isCompany = user?.tipo === "empresa" || user?.user_type === "empresa";
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
   const [form, setForm] = useState({
-    name: user?.name || "",
+    name: user?.company_profile?.company_name || user?.empresa?.nome_empresa || user?.name || "",
     email: user?.email || "",
     phone: user?.phone || "",
-    profession: user?.profession || "",
-    bio: user?.bio || "",
+    profession: user?.profession || user?.company_profile?.industry || "",
+    bio: user?.company_profile?.description || user?.empresa?.descricao || user?.bio || "",
     province: user?.province || "Cidade de Maputo",
     city: user?.city || getDefaultDistrict(user?.province || "Cidade de Maputo"),
-    website: user?.website || "",
+    website: user?.company_profile?.website || user?.empresa?.website || user?.website || "",
   });
 
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -137,10 +138,12 @@ export default function EditProfileScreen() {
         city: form.city.trim(),
       };
       if (avatarUrl) payload.foto_perfil = avatarUrl;
-      if (user.tipo === "empresa") {
+      if (isCompany) {
         payload.empresa = {
           nome_empresa: form.name.trim(),
           website: form.website.trim() || null,
+          descricao: form.bio.trim() || null,
+          industry: form.profession.trim() || null,
         };
       } else if (form.profession.trim() || form.website.trim()) {
         payload.website = form.website.trim() || null;
@@ -276,17 +279,17 @@ export default function EditProfileScreen() {
             activeOpacity={0.7}
           >
             <Text style={{ fontSize: 13, fontWeight: "700", color: ACCENT }}>
-              Alterar foto
+              {isCompany ? "Alterar logótipo da empresa" : "Alterar foto"}
             </Text>
           </TouchableOpacity>
         </View>
 
         {/* Basic Info */}
-        <SectionTitle title="Informações Básicas" />
+        <SectionTitle title={isCompany ? "Dados da Empresa" : "Informações Básicas"} />
         <TextInput
           value={form.name}
           onChangeText={(value) => update("name", value)}
-          placeholder="Nome completo"
+          placeholder={isCompany ? "Nome da empresa" : "Nome completo"}
           placeholderTextColor={PLACEHOLDER}
           selectionColor={ACCENT}
           cursorColor={ACCENT}
@@ -315,11 +318,11 @@ export default function EditProfileScreen() {
         />
 
         {/* Professional Info */}
-        <SectionTitle title="Informações Profissionais" />
+        <SectionTitle title={isCompany ? "Ramo e Descrição" : "Informações Profissionais"} />
         <TextInput
           value={form.profession}
           onChangeText={(value) => update("profession", value)}
-          placeholder="Profissão ou especialidade"
+          placeholder={isCompany ? "Área de atuação / Setor (ex: Tecnologia)" : "Profissão ou especialidade"}
           placeholderTextColor={PLACEHOLDER}
           selectionColor={ACCENT}
           cursorColor={ACCENT}
@@ -328,7 +331,7 @@ export default function EditProfileScreen() {
         <TextInput
           value={form.bio}
           onChangeText={(value) => update("bio", value)}
-          placeholder="Sobre você (bio)"
+          placeholder={isCompany ? "Sobre a empresa (descrição)" : "Sobre você (bio)"}
           multiline
           numberOfLines={4}
           placeholderTextColor={PLACEHOLDER}
@@ -339,7 +342,7 @@ export default function EditProfileScreen() {
         <TextInput
           value={form.website}
           onChangeText={(value) => update("website", value)}
-          placeholder="Website ou portfólio"
+          placeholder={isCompany ? "Website da empresa" : "Website ou portfólio"}
           keyboardType="url"
           placeholderTextColor={PLACEHOLDER}
           selectionColor={ACCENT}

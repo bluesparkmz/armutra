@@ -12,6 +12,7 @@ import {
   Share,
 } from "react-native";
 import { Image } from "expo-image";
+import Svg, { Path } from "react-native-svg";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
@@ -268,20 +269,24 @@ function ProfileFixedHeader({ insets, user, onPost, onSettings }) {
 
 function GoogleMark() {
   return (
-    <View
-      style={{
-        width: 22,
-        height: 22,
-        borderRadius: 11,
-        backgroundColor: "#fff",
-        borderWidth: 1,
-        borderColor: BORDER,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <Text style={{ fontSize: 14, fontWeight: "800", color: "#4285F4", marginTop: -1 }}>G</Text>
-    </View>
+    <Svg width={20} height={20} viewBox="0 0 24 24">
+      <Path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <Path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <Path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <Path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </Svg>
   );
 }
 
@@ -333,37 +338,14 @@ function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, load
       >
         <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 12 }}>
           <View style={{ alignItems: "center", marginBottom: 12 }}>
-            <Text style={{ fontSize: 30, fontWeight: "800", color: TEXT_MAIN }}>Armutra</Text>
-            <Text style={{ fontSize: 14, color: TEXT_SUB, marginTop: 6, textAlign: "center" }}>
+            <Image
+              source={require("../../../assets/images/icon.png")}
+              style={{ width: 120, height: 120, marginBottom: 4 }}
+              contentFit="contain"
+            />
+            <Text style={{ fontSize: 14, color: TEXT_SUB, marginTop: 4, textAlign: "center" }}>
               {isLogin ? "Entre na sua conta para continuar" : "Crie a sua conta gratuitamente"}
             </Text>
-          </View>
-
-          <TouchableOpacity
-            onPress={handleGoogle}
-            activeOpacity={0.85}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              minHeight: 52,
-              borderRadius: radius.md,
-              borderWidth: 1,
-              borderColor: BORDER,
-              backgroundColor: BG,
-            }}
-          >
-            <GoogleMark />
-            <Text style={{ color: TEXT_MAIN, fontWeight: "700", fontSize: 15 }}>
-              Continuar com Google
-            </Text>
-          </TouchableOpacity>
-
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 4 }}>
-            <View style={{ flex: 1, height: 1, backgroundColor: BORDER }} />
-            <Text style={{ fontSize: 12, color: TEXT_SUB }}>ou</Text>
-            <View style={{ flex: 1, height: 1, backgroundColor: BORDER }} />
           </View>
 
           {!isLogin && (
@@ -452,6 +434,34 @@ function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, load
               {loading ? "Aguarde..." : isLogin ? "Entrar" : "Criar conta"}
             </Text>
           </TouchableOpacity>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 4 }}>
+            <View style={{ flex: 1, height: 1, backgroundColor: BORDER }} />
+            <Text style={{ fontSize: 12, color: TEXT_SUB }}>ou</Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: BORDER }} />
+          </View>
+
+          <TouchableOpacity
+            onPress={handleGoogle}
+            activeOpacity={0.85}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              minHeight: 52,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: BORDER,
+              backgroundColor: BG,
+            }}
+          >
+            <GoogleMark />
+            <Text style={{ color: TEXT_MAIN, fontWeight: "700", fontSize: 15 }}>
+              Continuar com Google
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             onPress={() => setMode((current) => (current === "login" ? "register" : "login"))}
             style={{ alignItems: "center", paddingVertical: 12 }}
@@ -627,6 +637,18 @@ export default function PerfilScreen() {
     enabled: !!userId && isAuthenticated && isCompany,
     queryFn: () => armutraApi.getJobsByCompany(userId),
   });
+  const connectionsQuery = useQuery({
+    queryKey: ["profile-connections", userId],
+    enabled: !!userId && isAuthenticated,
+    queryFn: async () => {
+      const token = auth?.accessToken;
+      const [following, followers] = await Promise.all([
+        armutraApi.getFollowing(token),
+        armutraApi.getFollowers(token),
+      ]);
+      return { following: following || [], followers: followers || [] };
+    },
+  });
 
   const openCreate = (path) => {
     router.push(path);
@@ -754,7 +776,31 @@ export default function PerfilScreen() {
     image: job.image || job.logo || null,
     type: "vaga",
   }));
-  const gridItems = profileTab === "servicos" ? serviceItems : profileTab === "vagas" ? jobItems : postItems;
+  const followingItems = (connectionsQuery.data?.following || []).map((u) => ({
+    id: u.id,
+    title: u.name || u.nome || "Utilizador",
+    image: u.avatar_url || u.foto_perfil || null,
+    type: "perfil",
+    subtitle: u.user_type || u.tipo,
+    userId: u.id,
+  }));
+  const followersItems = (connectionsQuery.data?.followers || []).map((u) => ({
+    id: u.id,
+    title: u.name || u.nome || "Utilizador",
+    image: u.avatar_url || u.foto_perfil || null,
+    type: "perfil",
+    subtitle: u.user_type || u.tipo,
+    userId: u.id,
+  }));
+  const connectionItems = [...new Map([...followingItems, ...followersItems].map((x) => [x.id, x])).values()];
+  const gridItems =
+    profileTab === "servicos"
+      ? serviceItems
+      : profileTab === "vagas"
+      ? jobItems
+      : profileTab === "conexoes"
+      ? connectionItems
+      : postItems;
 
   const shareProfile = async () => {
     try {
@@ -890,6 +936,7 @@ export default function PerfilScreen() {
             { key: "posts", value: postItems.length, label: "Posts" },
             { key: "servicos", value: serviceItems.length, label: "Serviços" },
             { key: "vagas", value: jobItems.length, label: "Vagas" },
+            { key: "conexoes", value: connectionItems.length, label: "Conexões" },
           ].map((stat, index) => (
             <TouchableOpacity
               key={stat.key}
@@ -914,6 +961,7 @@ export default function PerfilScreen() {
             { key: "posts", label: "Posts" },
             { key: "servicos", label: "Serviços" },
             { key: "vagas", label: "Vagas" },
+            { key: "conexoes", label: "Conexões" },
           ].map((tab) => {
             const selected = profileTab === tab.key;
             return (
@@ -946,7 +994,60 @@ export default function PerfilScreen() {
           }}
         >
           {gridItems.length === 0 ? (
-            <Text style={{ color: TEXT_SUB, paddingVertical: 24 }}>Ainda não há conteúdo nesta lista.</Text>
+            <Text style={{ color: TEXT_SUB, paddingVertical: 24 }}>
+              {profileTab === "conexoes" ? "Ainda não tens conexões." : "Ainda não há conteúdo nesta lista."}
+            </Text>
+          ) : profileTab === "conexoes" ? (
+            gridItems.map((item) => (
+              <TouchableOpacity
+                key={`conexao-${item.id}`}
+                onPress={() => router.push({ pathname: "/public-profile", params: { id: item.userId || item.id } })}
+                activeOpacity={0.85}
+                style={{
+                  width: "48%",
+                  marginBottom: 16,
+                  backgroundColor: BG,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: BORDER,
+                  alignItems: "center",
+                  paddingVertical: 16,
+                  paddingHorizontal: 8,
+                }}
+              >
+                {item.image ? (
+                  <Image
+                    source={{ uri: item.image }}
+                    style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: BORDER }}
+                    contentFit="cover"
+                  />
+                ) : (
+                  <View
+                    style={{
+                      width: 60,
+                      height: 60,
+                      borderRadius: 30,
+                      backgroundColor: ACCENT_LIGHT,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Users size={26} color={ACCENT_DARK} />
+                  </View>
+                )}
+                <Text
+                  style={{ marginTop: 10, fontWeight: "700", color: TEXT_MAIN, textAlign: "center", fontSize: 13 }}
+                  numberOfLines={2}
+                >
+                  {item.title}
+                </Text>
+                {item.subtitle ? (
+                  <Text style={{ color: TEXT_SUB, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                    {item.subtitle}
+                  </Text>
+                ) : null}
+              </TouchableOpacity>
+            ))
           ) : (
             gridItems.map((item) => (
               <TouchableOpacity

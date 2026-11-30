@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -108,7 +108,12 @@ function normalize(type, item) {
       owner: item.company || item.empresa_nome || item.author,
       avatar: item.avatar || item.logo,
       role: item.role || "Empresa",
-      image: item.image || item.image_url || null,
+      image:
+        item.image ||
+        item.image_url ||
+        item.cover_url ||
+        (Array.isArray(item.imagens) ? item.imagens[0] : null) ||
+        null,
       location: item.location || item.localizacao || "Moçambique",
       postedAt: item.postedAt || formatDate(item.criado_em || item.created_at),
       meta: [salary].filter(Boolean),
@@ -284,19 +289,26 @@ export default function ContentDetailScreen() {
 
   async function pickCv() {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ["application/pdf", "application/msword",
-               "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-        copyToCacheDirectory: true,
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setMessage("Permita acesso à galeria para anexar o seu documento.");
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false,
+        quality: 0.85,
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
-      setCvFile({ name: asset.name, uri: asset.uri, mimeType: asset.mimeType });
+      const name = asset.fileName || `cv-${Date.now()}.jpg`;
+      const mimeType = asset.mimeType || "image/jpeg";
+      setCvFile({ name, uri: asset.uri, mimeType });
       setCvUrl(null);
       setCvUploading(true);
       try {
         const formData = new FormData();
-        formData.append("file", { uri: asset.uri, name: asset.name, type: asset.mimeType || "application/pdf" });
+        formData.append("file", { uri: asset.uri, name, type: mimeType });
         const data = await armutraApi.uploadDocument(formData, token);
         const url = data?.document_url || data?.url || data?.file_url || null;
         setCvUrl(url);
@@ -402,62 +414,7 @@ export default function ContentDetailScreen() {
                 size={44}
                 borderRadius={22}
               />
-              
 
-              {/* Anexar CV — só para vagas */}
-              {type === "vaga" && !applied && (
-                <View style={{ marginBottom: 10 }}>
-                  {cvFile ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: cvUrl ? ACCENT : BORDER,
-                        backgroundColor: cvUrl ? ACCENT + "12" : BG,
-                      }}
-                    >
-                      <FileText size={16} color={cvUrl ? ACCENT : TEXT_SUB} />
-                      <Text
-                        style={{ flex: 1, color: cvUrl ? ACCENT_DARK : TEXT_SUB, fontSize: 12, fontWeight: "600" }}
-                        numberOfLines={1}
-                      >
-                        {cvUploading ? "A carregar..." : cvFile.name}
-                      </Text>
-                      {!cvUploading && (
-                        <TouchableOpacity onPress={() => { setCvFile(null); setCvUrl(null); }}>
-                          <X size={14} color={TEXT_SUB} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      onPress={pickCv}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderStyle: "dashed",
-                        borderColor: BORDER,
-                        backgroundColor: BG,
-                      }}
-                    >
-                      <Paperclip size={16} color={TEXT_SUB} />
-                      <Text style={{ color: TEXT_SUB, fontSize: 12, fontWeight: "600" }}>
-                        Anexar CV / Documento (PDF, DOC)
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              )}
               <View style={{ flex: 1 }}>
                 <Text style={{ color: TEXT_MAIN, fontSize: 15, fontWeight: "700" }} numberOfLines={1}>
                   {detail.owner || "Armutra"}
@@ -543,62 +500,7 @@ export default function ContentDetailScreen() {
                   likeMutation.mutate();
                 }}
               />
-              
 
-              {/* Anexar CV — só para vagas */}
-              {type === "vaga" && !applied && (
-                <View style={{ marginBottom: 10 }}>
-                  {cvFile ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: cvUrl ? ACCENT : BORDER,
-                        backgroundColor: cvUrl ? ACCENT + "12" : BG,
-                      }}
-                    >
-                      <FileText size={16} color={cvUrl ? ACCENT : TEXT_SUB} />
-                      <Text
-                        style={{ flex: 1, color: cvUrl ? ACCENT_DARK : TEXT_SUB, fontSize: 12, fontWeight: "600" }}
-                        numberOfLines={1}
-                      >
-                        {cvUploading ? "A carregar..." : cvFile.name}
-                      </Text>
-                      {!cvUploading && (
-                        <TouchableOpacity onPress={() => { setCvFile(null); setCvUrl(null); }}>
-                          <X size={14} color={TEXT_SUB} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      onPress={pickCv}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderStyle: "dashed",
-                        borderColor: BORDER,
-                        backgroundColor: BG,
-                      }}
-                    >
-                      <Paperclip size={16} color={TEXT_SUB} />
-                      <Text style={{ color: TEXT_SUB, fontSize: 12, fontWeight: "600" }}>
-                        Anexar CV / Documento (PDF, DOC)
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              )}
               <Action icon={MessageCircle} label="Comentar" />
               <Action
                 icon={Share2}
@@ -608,62 +510,7 @@ export default function ContentDetailScreen() {
                   shareMutation.mutate();
                 }}
               />
-              
 
-              {/* Anexar CV — só para vagas */}
-              {type === "vaga" && !applied && (
-                <View style={{ marginBottom: 10 }}>
-                  {cvFile ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: cvUrl ? ACCENT : BORDER,
-                        backgroundColor: cvUrl ? ACCENT + "12" : BG,
-                      }}
-                    >
-                      <FileText size={16} color={cvUrl ? ACCENT : TEXT_SUB} />
-                      <Text
-                        style={{ flex: 1, color: cvUrl ? ACCENT_DARK : TEXT_SUB, fontSize: 12, fontWeight: "600" }}
-                        numberOfLines={1}
-                      >
-                        {cvUploading ? "A carregar..." : cvFile.name}
-                      </Text>
-                      {!cvUploading && (
-                        <TouchableOpacity onPress={() => { setCvFile(null); setCvUrl(null); }}>
-                          <X size={14} color={TEXT_SUB} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      onPress={pickCv}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderStyle: "dashed",
-                        borderColor: BORDER,
-                        backgroundColor: BG,
-                      }}
-                    >
-                      <Paperclip size={16} color={TEXT_SUB} />
-                      <Text style={{ color: TEXT_SUB, fontSize: 12, fontWeight: "600" }}>
-                        Anexar CV / Documento (PDF, DOC)
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              )}
               <Action icon={Bookmark} label="Guardar" />
             </View>
 
@@ -696,62 +543,7 @@ export default function ContentDetailScreen() {
                       backgroundColor: BG,
                     }}
                   />
-              
 
-              {/* Anexar CV — só para vagas */}
-              {type === "vaga" && !applied && (
-                <View style={{ marginBottom: 10 }}>
-                  {cvFile ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: cvUrl ? ACCENT : BORDER,
-                        backgroundColor: cvUrl ? ACCENT + "12" : BG,
-                      }}
-                    >
-                      <FileText size={16} color={cvUrl ? ACCENT : TEXT_SUB} />
-                      <Text
-                        style={{ flex: 1, color: cvUrl ? ACCENT_DARK : TEXT_SUB, fontSize: 12, fontWeight: "600" }}
-                        numberOfLines={1}
-                      >
-                        {cvUploading ? "A carregar..." : cvFile.name}
-                      </Text>
-                      {!cvUploading && (
-                        <TouchableOpacity onPress={() => { setCvFile(null); setCvUrl(null); }}>
-                          <X size={14} color={TEXT_SUB} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      onPress={pickCv}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderStyle: "dashed",
-                        borderColor: BORDER,
-                        backgroundColor: BG,
-                      }}
-                    >
-                      <Paperclip size={16} color={TEXT_SUB} />
-                      <Text style={{ color: TEXT_SUB, fontSize: 12, fontWeight: "600" }}>
-                        Anexar CV / Documento (PDF, DOC)
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              )}
                   <TouchableOpacity
                     onPress={() => {
                       if (!token) {

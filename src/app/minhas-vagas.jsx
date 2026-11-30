@@ -260,9 +260,9 @@ function EmpresaView({ token, userId, router }) {
                 </View>
 
                 {/* Imagem da vaga na direita */}
-                {job.image || job.logo ? (
+                {job.image ? (
                   <Image
-                    source={{ uri: job.image || job.logo }}
+                    source={{ uri: job.image }}
                     style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: BORDER }}
                     contentFit="cover"
                   />
@@ -551,17 +551,32 @@ export default function MinhasVagasScreen() {
           {title}
         </Text>
         {isCompany && (
-          <TouchableOpacity
-            onPress={() => router.push("/create-job")}
-            style={{
-              backgroundColor: ACCENT,
-              paddingHorizontal: 14,
-              paddingVertical: 7,
-              borderRadius: 20,
-            }}
-          >
-            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>+ Nova vaga</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => router.push("/edit-profile")}
+              style={{
+                backgroundColor: CARD,
+                borderWidth: 1,
+                borderColor: BORDER,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                borderRadius: 20,
+              }}
+            >
+              <Text style={{ color: TEXT_MAIN, fontWeight: "700", fontSize: 13 }}>Editar perfil</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push("/create-job")}
+              style={{
+                backgroundColor: ACCENT,
+                paddingHorizontal: 14,
+                paddingVertical: 7,
+                borderRadius: 20,
+              }}
+            >
+              <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>+ Nova vaga</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 

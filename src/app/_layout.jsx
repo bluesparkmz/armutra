@@ -1,10 +1,11 @@
 import { useAuth } from "@/utils/auth/useAuth";
-import { usePresenceConnection } from "@/utils/presence";
+import { subscribeChatRealtime, usePresenceConnection } from "@/utils/presence";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { ChatProvider } from "@/contexts/ChatContext";
 SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient({
@@ -20,7 +21,16 @@ const queryClient = new QueryClient({
 
 function PresenceConnection() {
   const { auth } = useAuth();
+  const queryClient = useQueryClient();
   usePresenceConnection(auth?.accessToken || null);
+
+  useEffect(() => subscribeChatRealtime((event) => {
+    queryClient.invalidateQueries({ queryKey: ["messages", "list"] });
+    if (event?.conversation_id) {
+      queryClient.invalidateQueries({ queryKey: ["messages", "thread", event.conversation_id] });
+    }
+  }), [queryClient]);
+
   return null;
 }
 
@@ -43,8 +53,9 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <PresenceConnection />
-      <GestureHandlerRootView style={{ flex: 1 }}>
+      <ChatProvider>
+        <PresenceConnection />
+        <GestureHandlerRootView style={{ flex: 1 }}>
         <Stack screenOptions={{ headerShown: false }} initialRouteName="index">
           <Stack.Screen name="index" />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -68,7 +79,8 @@ export default function RootLayout() {
           <Stack.Screen name="edit-profile" options={{ headerShown: false }} />
           <Stack.Screen name="change-password" options={{ headerShown: false }} />
         </Stack>
-      </GestureHandlerRootView>
+        </GestureHandlerRootView>
+      </ChatProvider>
     </QueryClientProvider>
   );
 }

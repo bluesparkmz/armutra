@@ -24,7 +24,8 @@
         "android.permission.MODIFY_AUDIO_SETTINGS"
       ],
       "package": "com.armutra.armutra",
-      "versionCode": 5
+      "versionCode": 5,
+      "softwareKeyboardLayoutMode": "pan"
     },
     "plugins": [
       [

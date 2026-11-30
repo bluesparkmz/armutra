@@ -63,22 +63,47 @@ function Stat({ value, label }) {
 function normalizeProfile(kind, data) {
   if (!data) return null;
   const tipo = data.tipo || (kind === "empresa" ? "empresa" : kind === "freelancer" ? "candidato" : null);
-  const avatar = mediaUrl(data.foto_perfil || data.logo_url || data.avatar_url || data.user?.avatar_url);
+  const avatar = mediaUrl(
+    data.company_profile?.logo_url ||
+    data.foto_perfil ||
+    data.logo_url ||
+    data.avatar_url ||
+    data.user?.avatar_url
+  );
   const location = data.localizacao || [data.city, data.province].filter(Boolean).join(", ") || "Moçambique";
 
-  if (tipo === "empresa" || data.empresa || data.company_name) {
-    const empresa = data.empresa || {};
+  if (tipo === "empresa" || data.company_profile || data.empresa || data.company_name) {
+    const empresa = data.company_profile || data.empresa || {};
+    const companyName =
+      empresa.company_name ||
+      empresa.nome_empresa ||
+      data.company_name ||
+      data.name ||
+      data.nome ||
+      "Empresa";
+    const companyLogo = mediaUrl(
+      empresa.logo_url || data.logo_url || data.foto_perfil || data.avatar_url
+    );
+    const industry = empresa.industry || empresa.area || data.industry || "";
+    const website = empresa.website || data.website || null;
+    const about =
+      empresa.description ||
+      empresa.descricao ||
+      data.bio ||
+      data.description ||
+      "Empresa cadastrada no Armutra.";
     return {
-      name: empresa.nome_empresa || data.nome || data.company_name,
-      subtitle: "Empresa",
-      avatar,
+      name: companyName,
+      subtitle: industry || "Empresa",
+      avatar: companyLogo || avatar,
       location,
-      about: empresa.descricao || data.bio || data.description || "Empresa cadastrada no Armutra.",
+      about,
       icon: Building2,
-      tags: [empresa.website, location].filter(Boolean),
+      tags: [website, industry].filter(Boolean),
       stats: [
         { value: location, label: "Local" },
-        { value: empresa.website ? "Sim" : "Não", label: "Website" },
+        { value: industry || "Geral", label: "Área" },
+        { value: website ? "Sim" : "Não", label: "Website" },
       ],
     };
   }
