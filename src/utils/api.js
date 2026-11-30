@@ -861,6 +861,7 @@ export const armutraApi = {
         const mapped = mapPost(post);
         return {
           id: mapped.id,
+          jobId: mapped.jobId,
           title: mapped.title || mapped.content || "Publicação",
           image: mapped.image,
           type: mapped.type || "post",

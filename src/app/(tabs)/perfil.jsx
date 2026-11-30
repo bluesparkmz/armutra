@@ -770,12 +770,15 @@ export default function PerfilScreen() {
     image: mediaUrl(service.image_url || service.image || null),
     type: "servico",
   }));
-  const jobItems = (jobsQuery.data || []).map((job) => ({
-    id: job.id,
-    title: job.titulo || job.title || "Vaga",
-    image: job.image || job.logo || null,
-    type: "vaga",
-  }));
+  const jobItems = (jobsQuery.data || []).map((job) => {
+    const linkedPost = (postsQuery.data || []).find((post) => String(post.jobId) === String(job.id));
+    return {
+      id: job.id,
+      title: job.titulo || job.title || "Vaga",
+      image: job.image || linkedPost?.image || job.logo || null,
+      type: "vaga",
+    };
+  });
   const followingItems = (connectionsQuery.data?.following || []).map((u) => ({
     id: u.id,
     title: u.name || u.nome || "Utilizador",

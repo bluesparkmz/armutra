@@ -1,10 +1,10 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Alert, Linking, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, Briefcase, ChevronRight, Clock, CheckCircle2, FileText, XCircle } from "lucide-react-native";
+import { ArrowLeft, Briefcase, Clock, CheckCircle2, FileText, MoreVertical, XCircle } from "lucide-react-native";
 import ArmutraAvatar from "@/components/ArmutraAvatar";
 import { armutraApi, mediaUrl } from "@/utils/api";
 import useAuth from "@/utils/auth/useAuth";
@@ -79,9 +79,10 @@ function Empty({ text, action, onPress }) {
 /* ─────────────────────────────────────────────
    Empresa: lista as vagas publicadas + candidatos recebidos
 ───────────────────────────────────────────── */
-function EmpresaView({ token, userId, router }) {
+function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedApplicationId, setSelectedApplicationId }) {
   const queryClient = useQueryClient();
-  const [openJobId, setOpenJobId] = useState(null);
+  const [optionsJob, setOptionsJob] = useState(null);
+  const [failedCoverIds, setFailedCoverIds] = useState({});
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["jobs"] });
 
@@ -89,6 +90,12 @@ function EmpresaView({ token, userId, router }) {
     queryKey: ["jobs", "mine", token, userId],
     enabled: !!token,
     queryFn: () => armutraApi.getMyJobs(token, userId),
+  });
+
+  const jobPosts = useQuery({
+    queryKey: ["profile-posts", userId],
+    enabled: !!userId,
+    queryFn: () => armutraApi.getMyPosts(userId),
   });
 
   const applications = useQuery({
@@ -148,10 +155,15 @@ function EmpresaView({ token, userId, router }) {
     ]);
   };
 
+  const showJobOptions = (job) => {
+    setOptionsJob(job);
+  };
+
   return (
+    <>
     <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
       {/* Candidaturas recebidas (resumo) */}
-      {(received.data || []).length > 0 && (
+      {!openJobId && (received.data || []).length > 0 && (
         <>
           <Text style={{ fontSize: 13, fontWeight: "700", color: TEXT_SUB, marginBottom: 4 }}>
             Candidaturas recebidas
@@ -222,7 +234,7 @@ function EmpresaView({ token, userId, router }) {
 
       {/* Vagas da empresa */}
       <Text style={{ fontSize: 13, fontWeight: "700", color: TEXT_SUB, marginTop: 8, marginBottom: 4 }}>
-        As suas vagas
+        {openJobId ? "Candidaturas recebidas" : "As suas vagas"}
       </Text>
       {jobs.isLoading ? (
         <ActivityIndicator color={ACCENT} />
@@ -233,16 +245,22 @@ function EmpresaView({ token, userId, router }) {
           onPress={() => router.push("/create-job")}
         />
       ) : (
-        jobs.data.map((job) => {
+        (jobs.data || []).filter((job) => !openJobId || job.id === openJobId).map((job) => {
           const open = openJobId === job.id;
           const closed = job.estado === "fechada";
+          const linkedPost = (jobPosts.data || []).find((post) => String(post.jobId) === String(job.id));
+          const coverUri = job.image || job.image_url || linkedPost?.image || job.logo || mediaUrl(job.raw?.empresa_foto);
           return (
-            <View key={job.id} style={cardStyle}>
+            <View key={job.id} style={open ? { gap: 10 } : cardStyle}>
+              {!open && (
               <TouchableOpacity
-                onPress={() => setOpenJobId(open ? null : job.id)}
-                style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                onPress={() => setOpenJobId(job.id)}
+                onLongPress={() => showJobOptions(job)}
+                delayLongPress={400}
+                activeOpacity={0.78}
+                style={{ flexDirection: "row", alignItems: "stretch", gap: 12 }}
               >
-                <View style={{ flex: 1 }}>
+                <View style={{ display: "none" }}>
                   <Text style={{ fontWeight: "800", color: TEXT_MAIN, fontSize: 16 }}>{job.titulo}</Text>
                   <Text style={{ color: TEXT_SUB, marginTop: 3, fontSize: 13 }}>
                     {job.candidaturas || 0} candidatura{(job.candidaturas || 0) === 1 ? "" : "s"} · {job.salario}
@@ -260,17 +278,18 @@ function EmpresaView({ token, userId, router }) {
                 </View>
 
                 {/* Imagem da vaga na direita */}
-                {job.image ? (
+                {coverUri && !failedCoverIds[job.id] ? (
                   <Image
-                    source={{ uri: job.image }}
-                    style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: BORDER }}
+                    source={{ uri: coverUri }}
+                    style={{ width: 92, height: 106, borderRadius: 12, backgroundColor: BORDER }}
                     contentFit="cover"
+                    onError={() => setFailedCoverIds((current) => ({ ...current, [job.id]: true }))}
                   />
                 ) : (
                   <View
                     style={{
-                      width: 52,
-                      height: 52,
+                      width: 92,
+                      height: 106,
                       borderRadius: 12,
                       backgroundColor: ACCENT + "15",
                       alignItems: "center",
@@ -283,38 +302,66 @@ function EmpresaView({ token, userId, router }) {
                   </View>
                 )}
 
-                <ChevronRight size={18} color={TEXT_MUTED} />
+                <View style={{ flex: 1, minHeight: 106 }}>
+                  <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                    <Text style={{ flex: 1, fontWeight: "800", color: TEXT_MAIN, fontSize: 16 }} numberOfLines={2}>
+                      {job.titulo}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => showJobOptions(job)}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Opções para ${job.titulo}`}
+                      style={{ padding: 2, marginTop: -2 }}
+                    >
+                      <MoreVertical size={20} color={TEXT_MUTED} />
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={{ color: TEXT_SUB, marginTop: 5, fontSize: 13, lineHeight: 18 }} numberOfLines={3}>
+                    {job.descricao || job.description || "Sem descrição disponível."}
+                  </Text>
+                  <Text style={{ color: TEXT_SUB, marginTop: 6, fontSize: 12 }} numberOfLines={1}>
+                    {job.candidaturas || 0} candidatura{(job.candidaturas || 0) === 1 ? "" : "s"} · {job.salario || "Salário a combinar"}
+                  </Text>
+                  <Text style={{ color: closed ? "#DC2626" : "#16A34A", marginTop: 3, fontWeight: "700", fontSize: 12 }} numberOfLines={1}>
+                    {closed ? "Fechada" : "Aberta"} · {job.localizacao || "Localização não indicada"}
+                  </Text>
+                </View>
               </TouchableOpacity>
-
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-                <SmallButton
-                  label={closed ? "Reabrir" : "Fechar"}
-                  onPress={() =>
-                    setJobState.mutate({ jobId: job.id, estado: closed ? "aberta" : "fechada" })
-                  }
-                />
-                <SmallButton label="Apagar" onPress={() => confirmDelete(job)} />
-              </View>
+              )}
 
               {open && (
                 <View style={{ marginTop: 12, gap: 10 }}>
+                  <View style={{ backgroundColor: CARD, borderWidth: 1, borderColor: BORDER, borderRadius: 14, padding: 12, flexDirection: "row", gap: 12 }}>
+                    {coverUri && !failedCoverIds[job.id] ? (
+                      <Image
+                        source={{ uri: coverUri }}
+                        style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: BORDER }}
+                        contentFit="cover"
+                        onError={() => setFailedCoverIds((current) => ({ ...current, [job.id]: true }))}
+                      />
+                    ) : (
+                      <View style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: ACCENT + "15", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: BORDER }}>
+                        <Briefcase size={22} color={ACCENT} />
+                      </View>
+                    )}
+                    <View style={{ flex: 1, justifyContent: "center" }}>
+                      <Text style={{ color: TEXT_MAIN, fontSize: 17, fontWeight: "800" }} numberOfLines={2}>{job.titulo}</Text>
+                      <Text style={{ color: TEXT_SUB, marginTop: 4 }} numberOfLines={2}>{job.descricao || job.description || "Sem descrição disponível."}</Text>
+                    </View>
+                  </View>
                   {applications.isLoading ? (
                     <ActivityIndicator color={ACCENT} />
                   ) : (applications.data || []).length === 0 ? (
                     <Text style={{ color: TEXT_SUB }}>Sem candidaturas nesta vaga.</Text>
                   ) : (
-                    applications.data.map((item) => (
+                    (applications.data || []).filter((item) => !selectedApplicationId || item.id === selectedApplicationId).map((item) => (
                       <View
                         key={item.id}
                         style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: BORDER, gap: 8 }}
                       >
                         <TouchableOpacity
-                          onPress={() =>
-                            router.push({
-                              pathname: "/public-profile",
-                              params: { kind: "user", id: item.candidato_user_id },
-                            })
-                          }
+                          onPress={() => setSelectedApplicationId(item.id)}
                           style={{ flexDirection: "row", gap: 10, alignItems: "center" }}
                         >
                           <ArmutraAvatar
@@ -370,15 +417,7 @@ function EmpresaView({ token, userId, router }) {
                               })
                             }
                           />
-                          <SmallButton
-                            label="Ver perfil"
-                            onPress={() =>
-                              router.push({
-                                pathname: "/public-profile",
-                                params: { kind: "user", id: item.candidato_user_id },
-                              })
-                            }
-                          />
+                          {selectedApplicationId && <SmallButton label="Ver perfil" onPress={() => router.push({ pathname: "/public-profile", params: { kind: "user", id: item.candidato_user_id } })} />}
                         </View>
                       </View>
                     ))
@@ -390,6 +429,49 @@ function EmpresaView({ token, userId, router }) {
         })
       )}
     </ScrollView>
+    <Modal visible={!!optionsJob} transparent animationType="fade" onRequestClose={() => setOptionsJob(null)}>
+      <Pressable
+        onPress={() => setOptionsJob(null)}
+        style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#00000055" }}
+      >
+        <Pressable
+          onPress={() => {}}
+          style={{ backgroundColor: CARD, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 34, gap: 8 }}
+        >
+          <View style={{ width: 38, height: 4, borderRadius: 99, backgroundColor: BORDER, alignSelf: "center", marginBottom: 8 }} />
+          <Text style={{ color: TEXT_MAIN, fontSize: 17, fontWeight: "800" }} numberOfLines={1}>
+            {optionsJob?.titulo || "Opções da vaga"}
+          </Text>
+          <Text style={{ color: TEXT_SUB, fontSize: 13, marginBottom: 8 }}>Gerir esta vaga</Text>
+          <TouchableOpacity
+            onPress={() => {
+              const closed = optionsJob?.estado === "fechada";
+              setJobState.mutate({ jobId: optionsJob.id, estado: closed ? "aberta" : "fechada" });
+              setOptionsJob(null);
+            }}
+            style={{ paddingVertical: 13, paddingHorizontal: 4 }}
+          >
+            <Text style={{ color: TEXT_MAIN, fontSize: 16, fontWeight: "700" }}>
+              {optionsJob?.estado === "fechada" ? "Reabrir vaga" : "Fechar vaga"}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => {
+              const job = optionsJob;
+              setOptionsJob(null);
+              confirmDelete(job);
+            }}
+            style={{ paddingVertical: 13, paddingHorizontal: 4 }}
+          >
+            <Text style={{ color: "#DC2626", fontSize: 16, fontWeight: "700" }}>Apagar vaga</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setOptionsJob(null)} style={{ alignItems: "center", paddingTop: 10, paddingBottom: 2 }}>
+            <Text style={{ color: ACCENT, fontSize: 16, fontWeight: "800" }}>Cancelar</Text>
+          </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal>
+    </>
   );
 }
 
@@ -523,11 +605,15 @@ export default function MinhasVagasScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { auth } = useAuth();
+  const [openCompanyJobId, setOpenCompanyJobId] = useState(null);
+  const [selectedApplicationId, setSelectedApplicationId] = useState(null);
   const token = auth?.accessToken;
   const isCompany =
     auth?.user?.tipo === "empresa" || auth?.user?.user_type === "empresa";
 
-  const title = isCompany ? "Gestão de Vagas" : "Minhas Candidaturas";
+  const title = isCompany
+    ? (selectedApplicationId ? "Detalhes da candidatura" : openCompanyJobId ? "Candidaturas da vaga" : "Gestão de Vagas")
+    : "Minhas Candidaturas";
 
   return (
     <View style={{ flex: 1, backgroundColor: BG_SOFT, paddingTop: insets.top }}>
@@ -544,39 +630,28 @@ export default function MinhasVagasScreen() {
           backgroundColor: CARD,
         }}
       >
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => {
+          if (isCompany && selectedApplicationId) return setSelectedApplicationId(null);
+          if (isCompany && openCompanyJobId) return setOpenCompanyJobId(null);
+          router.back();
+        }}>
           <ArrowLeft size={22} color={TEXT_MAIN} />
         </TouchableOpacity>
         <Text style={{ flex: 1, fontSize: 18, fontWeight: "800", color: TEXT_MAIN }}>
           {title}
         </Text>
         {isCompany && (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <TouchableOpacity
-              onPress={() => router.push("/edit-profile")}
-              style={{
-                backgroundColor: CARD,
-                borderWidth: 1,
-                borderColor: BORDER,
-                paddingHorizontal: 12,
-                paddingVertical: 7,
-                borderRadius: 20,
-              }}
-            >
-              <Text style={{ color: TEXT_MAIN, fontWeight: "700", fontSize: 13 }}>Editar perfil</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => router.push("/create-job")}
-              style={{
-                backgroundColor: ACCENT,
-                paddingHorizontal: 14,
-                paddingVertical: 7,
-                borderRadius: 20,
-              }}
-            >
-              <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>+ Nova vaga</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            onPress={() => router.push("/create-job")}
+            style={{
+              backgroundColor: ACCENT,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              borderRadius: 20,
+            }}
+          >
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>+ Nova vaga</Text>
+          </TouchableOpacity>
         )}
       </View>
 
@@ -594,7 +669,18 @@ export default function MinhasVagasScreen() {
           </TouchableOpacity>
         </View>
       ) : isCompany ? (
-        <EmpresaView token={token} userId={auth?.user?.id} router={router} />
+        <EmpresaView
+          token={token}
+          userId={auth?.user?.id}
+          router={router}
+          openJobId={openCompanyJobId}
+          setOpenJobId={(jobId) => {
+            setSelectedApplicationId(null);
+            setOpenCompanyJobId(jobId);
+          }}
+          selectedApplicationId={selectedApplicationId}
+          setSelectedApplicationId={setSelectedApplicationId}
+        />
       ) : (
         <CandidatoView token={token} userId={auth?.user?.id} router={router} />
       )}
