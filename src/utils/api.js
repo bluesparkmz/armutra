@@ -168,6 +168,18 @@ async function sessionFromToken(token) {
 }
 
 export const authApi = {
+  async requestPasswordReset({ email, phone, channel }) {
+    return apiRequest("/auth/password-reset/request", {
+      method: "POST",
+      body: { email: channel === "email" ? String(email || "").trim().toLowerCase() : null, phone: channel === "whatsapp" ? String(phone || "").trim() : null, channel },
+    });
+  },
+  async confirmPasswordReset({ email, phone, channel, otp, new_password }) {
+    return apiRequest("/auth/password-reset/confirm", {
+      method: "POST",
+      body: { email: channel === "email" ? String(email || "").trim().toLowerCase() : null, phone: channel === "whatsapp" ? String(phone || "").trim() : null, channel, otp: String(otp || "").trim(), new_password },
+    });
+  },
   async login(payload) {
     const senha = payload.senha || payload.password;
     const token = await apiRequest("/auth/login", {

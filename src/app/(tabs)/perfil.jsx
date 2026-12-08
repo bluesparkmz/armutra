@@ -292,6 +292,7 @@ function GoogleMark() {
 
 function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, loading, onClose }) {
   const isLogin = mode === "login";
+  const isRecovery = mode === "forgot" || mode === "confirm";
   const authInputProps = {
     placeholderTextColor: PLACEHOLDER,
     keyboardAppearance: "light",
@@ -344,11 +345,11 @@ function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, load
               contentFit="contain"
             />
             <Text style={{ fontSize: 14, color: TEXT_SUB, marginTop: 4, textAlign: "center" }}>
-              {isLogin ? "Entre na sua conta para continuar" : "Crie a sua conta gratuitamente"}
+              {mode === "forgot" ? "Recupere o acesso à sua conta" : mode === "confirm" ? "Defina uma nova senha" : isLogin ? "Entre na sua conta para continuar" : "Crie a sua conta gratuitamente"}
             </Text>
           </View>
 
-          {!isLogin && (
+          {!isLogin && !isRecovery && (
             <>
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {[
@@ -410,13 +411,37 @@ function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, load
             keyboardType="email-address"
             {...authInputProps}
           />
-          <TextInput
+          {isRecovery && form.channel === "whatsapp" && <TextInput
+            value={form.phoneRecovery}
+            onChangeText={(phoneRecovery) => setForm((current) => ({ ...current, phoneRecovery }))}
+            placeholder="Telefone com indicativo (258...)"
+            keyboardType="phone-pad"
+            {...authInputProps}
+          />}
+          {mode === "confirm" && <TextInput
+            value={form.otp}
+            onChangeText={(otp) => setForm((current) => ({ ...current, otp }))}
+            placeholder="Código recebido por e-mail"
+            keyboardType="number-pad"
+            maxLength={6}
+            {...authInputProps}
+          />}
+          {(isLogin || mode === "register" || mode === "confirm") && <TextInput
             value={form.password}
             onChangeText={(password) => setForm((current) => ({ ...current, password }))}
             placeholder="Senha"
             secureTextEntry
             {...authInputProps}
-          />
+          />}
+          {mode === "forgot" && <Text style={{ color: TEXT_SUB, fontSize: 13 }}>Enviaremos um código de 6 dígitos para o seu e-mail.</Text>}
+          {isRecovery && <View style={{ flexDirection: "row", gap: 8 }}>
+            {[{ id: "email", label: "E-mail" }, { id: "whatsapp", label: "WhatsApp" }].map((item) => {
+              const selected = (form.channel || "email") === item.id;
+              return <TouchableOpacity key={item.id} onPress={() => setForm((current) => ({ ...current, channel: item.id }))} style={{ flex: 1, minHeight: 42, borderRadius: radius.md, borderWidth: 1, borderColor: selected ? ACCENT : BORDER, backgroundColor: selected ? ACCENT : BG, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ color: selected ? "#fff" : TEXT_MAIN, fontWeight: "700" }}>{item.label}</Text>
+              </TouchableOpacity>;
+            })}
+          </View>}
           {error && <Text style={{ color: "#DC2626", fontSize: 13 }}>{error}</Text>}
           <TouchableOpacity
             onPress={onSubmit}
@@ -431,7 +456,7 @@ function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, load
             }}
           >
             <Text style={{ color: "#fff", fontWeight: "800", fontSize: 15 }}>
-              {loading ? "Aguarde..." : isLogin ? "Entrar" : "Criar conta"}
+              {loading ? "Aguarde..." : mode === "forgot" ? "Enviar código" : mode === "confirm" ? "Alterar senha" : isLogin ? "Entrar" : "Criar conta"}
             </Text>
           </TouchableOpacity>
 
@@ -462,6 +487,12 @@ function AuthPanel({ insets, mode, setMode, form, setForm, onSubmit, error, load
             </Text>
           </TouchableOpacity>
 
+          {isLogin && <TouchableOpacity
+            onPress={() => setMode("forgot")}
+            style={{ alignItems: "center", paddingVertical: 4 }}
+          >
+            <Text style={{ color: ACCENT_DARK, fontWeight: "700" }}>Esqueci a senha</Text>
+          </TouchableOpacity>}
           <TouchableOpacity
             onPress={() => setMode((current) => (current === "login" ? "register" : "login"))}
             style={{ alignItems: "center", paddingVertical: 12 }}
@@ -607,6 +638,9 @@ export default function PerfilScreen() {
     name: "",
     email: "",
     password: "",
+    otp: "",
+    channel: "email",
+    phoneRecovery: "",
     phone: "",
     province: DEFAULT_PROVINCE,
     city: getDefaultDistrict(DEFAULT_PROVINCE),
@@ -732,7 +766,16 @@ export default function PerfilScreen() {
     setSubmitting(true);
     setAuthError(null);
     try {
-      if (mode === "login") {
+      if (mode === "forgot") {
+        await authApi.requestPasswordReset({ email: form.email, phone: form.phoneRecovery, channel: form.channel });
+        setMode("confirm");
+        Alert.alert("Código enviado", "Verifique o seu e-mail para continuar.");
+      } else if (mode === "confirm") {
+        await authApi.confirmPasswordReset({ email: form.email, phone: form.phoneRecovery, channel: form.channel, otp: form.otp, new_password: form.password });
+        setMode("login");
+        setForm((current) => ({ ...current, password: "", otp: "" }));
+        Alert.alert("Senha alterada", "Já pode entrar com a sua nova senha.");
+      } else if (mode === "login") {
         await login({ email: form.email, password: form.password });
       } else {
         await register(form);
