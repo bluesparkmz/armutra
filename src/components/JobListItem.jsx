@@ -24,6 +24,7 @@ export default function JobListItem({
   jobType,
   salary,
   postedAt,
+  status,
   onPress,
   onPressCompany,
 }) {
@@ -81,6 +82,13 @@ export default function JobListItem({
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, gap: 8 }}>
+          {!!status && (
+            <View style={{ backgroundColor: status === "fechada" ? "#FEE2E2" : "#DCFCE7", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+              <Text style={{ fontSize: 11, fontWeight: "700", color: status === "fechada" ? "#B91C1C" : "#166534" }}>
+                {status === "fechada" ? "Fechada" : "Aberta"}
+              </Text>
+            </View>
+          )}
           {!!salary && (
             <Text
               style={{ fontSize: 13, fontWeight: "700", color: ACCENT_DARK, flexShrink: 1 }}

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -289,20 +290,20 @@ export default function ContentDetailScreen() {
 
   async function pickCv() {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission = { granted: true };
       if (!permission.granted) {
         setMessage("Permita acesso à galeria para anexar o seu documento.");
         return;
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: false,
-        quality: 0.85,
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/*"],
+        copyToCacheDirectory: true,
+        multiple: false,
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
-      const name = asset.fileName || `cv-${Date.now()}.jpg`;
-      const mimeType = asset.mimeType || "image/jpeg";
+      const name = asset.name || `cv-${Date.now()}`;
+      const mimeType = asset.mimeType || "application/octet-stream";
       setCvFile({ name, uri: asset.uri, mimeType });
       setCvUrl(null);
       setCvUploading(true);
@@ -672,7 +673,7 @@ export default function ContentDetailScreen() {
                     >
                       <Paperclip size={16} color={TEXT_SUB} />
                       <Text style={{ color: TEXT_SUB, fontSize: 12, fontWeight: "600" }}>
-                        Anexar CV / Documento (PDF, DOC)
+                        Anexar Documentos (PDF, DOC)
                       </Text>
                     </TouchableOpacity>
                   )}

@@ -349,6 +349,7 @@ export function mapJob(job) {
     salario: salary,
     isNew: !!job.impulsionado || !!job.boosted,
     postedAt: postedLabel(job.criado_em || job.created_at),
+    status: String(job.estado || job.status || "aberta").toLowerCase(),
     tags: String(job.requisitos || job.requirements || "")
       .split(/[,;\n]/)
       .map((tag) => tag.trim())

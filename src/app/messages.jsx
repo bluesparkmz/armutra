@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image } from "expo-image";
+import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import {
   ActivityIndicator,
@@ -21,6 +22,7 @@ import {
   ArrowLeft,
   MessageSquare,
   MessageSquarePlus,
+  Image as ImageIcon,
   Plus,
   Search,
   Send,
@@ -210,23 +212,28 @@ export default function MessagesScreen() {
 
   const pickAttachment = useCallback(async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) return;
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.All,
-        allowsEditing: false,
-        quality: 0.85,
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/*", "video/*", "text/plain"],
+        copyToCacheDirectory: true,
+        multiple: false,
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
       setAttachment({
         ...asset,
-        name: asset.fileName || `anexo-${Date.now()}.${asset.type === "video" ? "mp4" : "jpg"}`,
-        mimeType: asset.mimeType || (asset.type === "video" ? "video/mp4" : "image/jpeg"),
+        name: asset.name || `anexo-${Date.now()}`,
+        mimeType: asset.mimeType || "application/octet-stream",
       });
     } catch (error) {
       logError("chat-pick-attachment", error);
     }
+  }, []);
+
+  const pickImage = useCallback(async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.85 });
+    if (result.canceled || !result.assets?.length) return;
+    const asset = result.assets[0];
+    setAttachment({ ...asset, name: asset.fileName || `imagem-${Date.now()}.jpg`, mimeType: asset.mimeType || "image/jpeg" });
   }, []);
 
   // ─── Send ─────────────────────────────────────────────────────────────────
@@ -717,41 +724,15 @@ export default function MessagesScreen() {
               backgroundColor: CARD,
             }}
           >
-            <TouchableOpacity
-              onPress={pickAttachment}
-              disabled={send.isPending}
-              activeOpacity={0.85}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                backgroundColor: BG_SOFT,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Plus size={20} color={TEXT_MAIN} strokeWidth={2.5} />
-            </TouchableOpacity>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Escreva uma mensagem..."
-              placeholderTextColor={PLACEHOLDER}
-              multiline
-              style={{
-                flex: 1,
-                minHeight: 44,
-                maxHeight: 110,
-                borderWidth: 0,
-                borderRadius: 24,
-                paddingHorizontal: 16,
-                paddingTop: 11,
-                paddingBottom: 11,
-                color: TEXT_MAIN,
-                backgroundColor: "#F2F4F7",
-                fontSize: 14,
-              }}
-            />
+            <View style={{ flex: 1, minHeight: 44, maxHeight: 110, flexDirection: "row", alignItems: "center", borderRadius: 24, paddingLeft: 6, paddingRight: 8, backgroundColor: "#F2F4F7" }}>
+              <TouchableOpacity onPress={pickAttachment} disabled={send.isPending} style={{ width: 34, height: 34, alignItems: "center", justifyContent: "center" }}>
+                <Plus size={20} color={TEXT_MAIN} strokeWidth={2.5} />
+              </TouchableOpacity>
+              <TextInput value={draft} onChangeText={setDraft} placeholder="Escreva uma mensagem..." placeholderTextColor={PLACEHOLDER} multiline style={{ flex: 1, maxHeight: 100, paddingHorizontal: 6, paddingVertical: 10, color: TEXT_MAIN, fontSize: 14 }} />
+              <TouchableOpacity onPress={pickImage} disabled={send.isPending} style={{ width: 34, height: 34, alignItems: "center", justifyContent: "center" }}>
+                <ImageIcon size={19} color={TEXT_MAIN} />
+              </TouchableOpacity>
+            </View>
             <TouchableOpacity
               onPress={() => (draft.trim() || attachment) && send.mutate()}
               disabled={send.isPending || (!draft.trim() && !attachment)}

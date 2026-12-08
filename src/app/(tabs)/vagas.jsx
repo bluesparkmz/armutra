@@ -50,6 +50,7 @@ function VagaRow({ vaga }) {
       jobType={vaga.type}
       salary={vaga.salary}
       postedAt={vaga.postedAt}
+      status={vaga.status}
       onPress={openDetail}
       onPressCompany={openCompany}
     />
@@ -110,9 +111,6 @@ export default function VagasScreen() {
         insets={insets}
         title="Vagas"
         onBack={() => router.push("/(tabs)/feed")}
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Pesquisar vagas..."
       />
 
       <ScrollView
@@ -120,13 +118,6 @@ export default function VagasScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 88 }}
         showsVerticalScrollIndicator={false}
       >
-        <FilterChips
-          options={jobCategories}
-          selected={selectedCategory}
-          onSelect={setSelectedCategory}
-          style={{ marginTop: 12 }}
-        />
-
         <View
           style={{
             flexDirection: "row",

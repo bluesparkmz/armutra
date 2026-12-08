@@ -1,15 +1,15 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowLeft, Briefcase, Clock, CheckCircle2, FileText, MoreVertical, XCircle } from "lucide-react-native";
+import { ArrowLeft, Briefcase, Clock, CheckCircle2, FileText, MoreVertical, Search, XCircle } from "lucide-react-native";
 import ArmutraAvatar from "@/components/ArmutraAvatar";
 import { armutraApi, mediaUrl } from "@/utils/api";
 import useAuth from "@/utils/auth/useAuth";
 import { logError } from "@/utils/logger";
-import { ACCENT, ACCENT_DARK, BG_SOFT, BORDER, CARD, TEXT_MAIN, TEXT_MUTED, TEXT_SUB } from "@/theme";
+import { ACCENT, ACCENT_DARK, BG_SOFT, BORDER, CARD, PLACEHOLDER, TEXT_MAIN, TEXT_MUTED, TEXT_SUB } from "@/theme";
 
 const STATUS = {
   pendente: { label: "Em análise", color: "#D97706", Icon: Clock },
@@ -82,7 +82,10 @@ function Empty({ text, action, onPress }) {
 function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedApplicationId, setSelectedApplicationId }) {
   const queryClient = useQueryClient();
   const [optionsJob, setOptionsJob] = useState(null);
+  const [optionsApplication, setOptionsApplication] = useState(null);
   const [failedCoverIds, setFailedCoverIds] = useState({});
+  const [jobSearch, setJobSearch] = useState("");
+  const [jobStatus, setJobStatus] = useState("Todos");
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["jobs"] });
 
@@ -159,19 +162,19 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
     setOptionsJob(job);
   };
 
+  const visibleJobs = (jobs.data || []).filter((job) => {
+    const text = `${job.titulo || ""} ${job.descricao || job.description || ""}`.toLowerCase();
+    const status = String(job.estado || job.status || "aberta").toLowerCase();
+    return text.includes(jobSearch.toLowerCase()) && (jobStatus === "Todos" || status === jobStatus);
+  });
+
   return (
     <>
     <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
-      {/* Candidaturas recebidas (resumo) */}
-      {!openJobId && (received.data || []).length > 0 && (
+      {/* As candidaturas são exibidas apenas dentro dos detalhes da vaga. */}
+      {false && !openJobId && (received.data || []).length > 0 && (
         <>
-          <Text style={{ fontSize: 13, fontWeight: "700", color: TEXT_SUB, marginBottom: 4 }}>
-            Candidaturas recebidas
-          </Text>
-          {received.isLoading ? (
-            <ActivityIndicator color={ACCENT} />
-          ) : (
-            received.data.map((item) => (
+          {received.data.map((item) => (
               <View key={item.id} style={cardStyle}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                   <ArmutraAvatar uri={mediaUrl(item.candidato_foto)} name={item.candidato_nome} size={40} />
@@ -198,7 +201,7 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
                     style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 }}
                   >
                     <FileText size={14} color={ACCENT} />
-                    <Text style={{ color: ACCENT, fontSize: 12, fontWeight: "700" }}>Ver CV / Documento</Text>
+                    <Text style={{ color: ACCENT, fontSize: 12, fontWeight: "700" }}>Ver Documento</Text>
                   </TouchableOpacity>
                 )}
                 <View style={{ flexDirection: "row", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
@@ -228,9 +231,19 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
                 </View>
               </View>
             ))
-          )}
+          }
         </>
       )}
+
+      {!openJobId && <View style={{ gap: 10, marginBottom: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: CARD, borderWidth: 1, borderColor: BORDER, borderRadius: 12, paddingHorizontal: 12, height: 44 }}>
+          <Search size={17} color={TEXT_SUB} />
+          <TextInput value={jobSearch} onChangeText={setJobSearch} placeholder="Pesquisar nas suas vagas..." placeholderTextColor={PLACEHOLDER} style={{ flex: 1, marginLeft: 8, color: TEXT_MAIN }} />
+        </View>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {["Todos", "aberta", "fechada"].map((status) => <TouchableOpacity key={status} onPress={() => setJobStatus(status)} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: jobStatus === status ? ACCENT : CARD, borderWidth: 1, borderColor: jobStatus === status ? ACCENT : BORDER }}><Text style={{ color: jobStatus === status ? "#fff" : TEXT_SUB, fontSize: 12, fontWeight: "700" }}>{status === "Todos" ? status : status === "aberta" ? "Abertas" : "Fechadas"}</Text></TouchableOpacity>)}
+        </View>
+      </View>}
 
       {/* Vagas da empresa */}
       <Text style={{ fontSize: 13, fontWeight: "700", color: TEXT_SUB, marginTop: 8, marginBottom: 4 }}>
@@ -245,7 +258,7 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
           onPress={() => router.push("/create-job")}
         />
       ) : (
-        (jobs.data || []).filter((job) => !openJobId || job.id === openJobId).map((job) => {
+        visibleJobs.filter((job) => !openJobId || job.id === openJobId).map((job) => {
           const open = openJobId === job.id;
           const closed = job.estado === "fechada";
           const linkedPost = (jobPosts.data || []).find((post) => String(post.jobId) === String(job.id));
@@ -307,6 +320,11 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
                     <Text style={{ flex: 1, fontWeight: "800", color: TEXT_MAIN, fontSize: 16 }} numberOfLines={2}>
                       {job.titulo}
                     </Text>
+                    <View style={{ backgroundColor: closed ? "#FEE2E2" : "#DCFCE7", borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 }}>
+                      <Text style={{ color: closed ? "#B91C1C" : "#166534", fontSize: 11, fontWeight: "800" }}>
+                        {closed ? "Fechada" : "Aberta"}
+                      </Text>
+                    </View>
                     <TouchableOpacity
                       onPress={() => showJobOptions(job)}
                       hitSlop={10}
@@ -358,10 +376,12 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
                     (applications.data || []).filter((item) => !selectedApplicationId || item.id === selectedApplicationId).map((item) => (
                       <View
                         key={item.id}
-                        style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: BORDER, gap: 8 }}
+                        style={{ backgroundColor: CARD, borderRadius: 12, padding: 10, gap: 8, borderWidth: 1, borderColor: BORDER, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 }}
                       >
                         <TouchableOpacity
                           onPress={() => setSelectedApplicationId(item.id)}
+                          onLongPress={() => router.push({ pathname: "/messages", params: { userId: item.candidato_user_id, nome: item.candidato_nome || "" } })}
+                          delayLongPress={350}
                           style={{ flexDirection: "row", gap: 10, alignItems: "center" }}
                         >
                           <ArmutraAvatar
@@ -375,6 +395,9 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
                                 {item.candidato_nome || "Candidato"}
                               </Text>
                               <Badge estado={item.estado} />
+                              <TouchableOpacity onPress={() => setOptionsApplication({ ...item, jobId: job.id })} hitSlop={10}>
+                                <MoreVertical size={20} color={TEXT_MUTED} />
+                              </TouchableOpacity>
                             </View>
                             <Text style={{ color: TEXT_SUB, marginTop: 2 }} numberOfLines={3}>
                               {item.mensagem || "Sem mensagem"}
@@ -385,40 +408,11 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
                                 style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}
                               >
                                 <FileText size={13} color={ACCENT} />
-                                <Text style={{ color: ACCENT, fontSize: 12, fontWeight: "700" }}>Ver CV</Text>
+                                <Text style={{ color: ACCENT, fontSize: 12, fontWeight: "700" }}>Ver documentos</Text>
                               </TouchableOpacity>
                             )}
                           </View>
                         </TouchableOpacity>
-                        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                          <SmallButton
-                            label="Aceitar"
-                            tone={item.estado === "aceite" ? "accent" : "default"}
-                            onPress={() =>
-                              setStatus.mutate({ jobId: job.id, applicationId: item.id, estado: "aceite" })
-                            }
-                          />
-                          <SmallButton
-                            label="Recusar"
-                            tone={item.estado === "recusada" ? "danger" : "default"}
-                            onPress={() =>
-                              setStatus.mutate({ jobId: job.id, applicationId: item.id, estado: "recusada" })
-                            }
-                          />
-                          <SmallButton
-                            label="Mensagem"
-                            onPress={() =>
-                              router.push({
-                                pathname: "/messages",
-                                params: {
-                                  userId: item.candidato_user_id,
-                                  nome: item.candidato_nome || "",
-                                },
-                              })
-                            }
-                          />
-                          {selectedApplicationId && <SmallButton label="Ver perfil" onPress={() => router.push({ pathname: "/public-profile", params: { kind: "user", id: item.candidato_user_id } })} />}
-                        </View>
                       </View>
                     ))
                   )}
@@ -468,6 +462,18 @@ function EmpresaView({ token, userId, router, openJobId, setOpenJobId, selectedA
           <TouchableOpacity onPress={() => setOptionsJob(null)} style={{ alignItems: "center", paddingTop: 10, paddingBottom: 2 }}>
             <Text style={{ color: ACCENT, fontSize: 16, fontWeight: "800" }}>Cancelar</Text>
           </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal>
+    <Modal visible={!!optionsApplication} transparent animationType="slide" onRequestClose={() => setOptionsApplication(null)}>
+      <Pressable onPress={() => setOptionsApplication(null)} style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#00000055" }}>
+        <Pressable onPress={() => {}} style={{ backgroundColor: CARD, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 34, gap: 8 }}>
+          <View style={{ width: 38, height: 4, borderRadius: 99, backgroundColor: BORDER, alignSelf: "center" }} />
+          <Text style={{ color: TEXT_MAIN, fontSize: 17, fontWeight: "800" }}>{optionsApplication?.candidato_nome || "Candidatura"}</Text>
+          <TouchableOpacity onPress={() => { setStatus.mutate({ jobId: optionsApplication.jobId, applicationId: optionsApplication.id, estado: "aceite" }); setOptionsApplication(null); }} style={{ paddingVertical: 13 }}><Text style={{ color: "#166534", fontSize: 16, fontWeight: "700" }}>Aceitar candidatura</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { setStatus.mutate({ jobId: optionsApplication.jobId, applicationId: optionsApplication.id, estado: "recusada" }); setOptionsApplication(null); }} style={{ paddingVertical: 13 }}><Text style={{ color: "#B91C1C", fontSize: 16, fontWeight: "700" }}>Recusar candidatura</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { router.push({ pathname: "/messages", params: { userId: optionsApplication.candidato_user_id, nome: optionsApplication.candidato_nome || "" } }); setOptionsApplication(null); }} style={{ paddingVertical: 13 }}><Text style={{ color: TEXT_MAIN, fontSize: 16, fontWeight: "700" }}>Enviar mensagem</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { router.push({ pathname: "/public-profile", params: { kind: "user", id: optionsApplication.candidato_user_id } }); setOptionsApplication(null); }} style={{ paddingVertical: 13 }}><Text style={{ color: TEXT_MAIN, fontSize: 16, fontWeight: "700" }}>Ver perfil</Text></TouchableOpacity>
         </Pressable>
       </Pressable>
     </Modal>
@@ -576,7 +582,7 @@ function CandidatoView({ token, userId, router }) {
                   style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 }}
                 >
                   <FileText size={14} color={ACCENT} />
-                  <Text style={{ color: ACCENT, fontSize: 12, fontWeight: "700" }}>Ver CV enviado</Text>
+                  <Text style={{ color: ACCENT, fontSize: 12, fontWeight: "700" }}>Ver documentos</Text>
                 </TouchableOpacity>
               )}
 
